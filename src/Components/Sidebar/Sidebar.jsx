@@ -16,6 +16,7 @@ import {
   ChevronRight,
   BarChart3, 
   ClipboardList,
+  KeyRound,
 } from 'lucide-react';
 import { NavLink, Link } from 'react-router-dom';
 
@@ -60,6 +61,7 @@ const menuSections = [
       { icon: Users, label: 'Usuarios Web', path: '/usuarios-web' },
       { icon: ShieldAlert, label: 'Roles', path: '/roles' },
       { icon: ClipboardList, label: 'Solicitudes', path: '/solicitudes' },
+      { icon: KeyRound, label: 'API Key', path: '/integraciones/api-key' },
     ],
   },
 ];
@@ -81,6 +83,7 @@ export default function Sidebar() {
     items: section.items.filter((item) => {
       if (!hasAdministrativeActor) return false;
       if (item.path === '/empresas' || item.path === '/roles') return isSuperAdmin;
+      if (item.path === '/integraciones/api-key') return isSuperAdmin;
       if (item.path === '/solicitudes') return isSuperAdmin || isCompanyAdmin || isSupervisor;
       if (item.path === '/usuarios-web') return isSuperAdmin || isCompanyAdmin;
       if (item.path === '/cobratarios') return hasAdministrativeActor;
