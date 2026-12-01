@@ -52,6 +52,7 @@ import DetalleTipoCredito from './pages/TiposDeCredito/DetalleTipoCredito';
 import HistorialPagos from './pages/Historial/HistorialPagos';
 import NuevaSolicitud from './pages/Pwa/vistacobratarios/NuevaSolicitud';
 import SolicitudesCobratarios from './pages/Solicitudes/SolicitudesCobratarios';
+import ApiKey from './pages/Integraciones/ApiKey';
 
 // --- COMPONENTES TEMPORALES PARA PWA ---
 const PwaVisitas = () => (
@@ -74,6 +75,19 @@ function ProtectedRoute() {
   ) : (
     <Navigate to="/login" replace />
   );
+}
+
+function SuperAdminRoute() {
+  let actor = {};
+  try {
+    actor = JSON.parse(localStorage.getItem('user') || '{}');
+  } catch {
+    actor = {};
+  }
+
+  return actor.actor_type === 'super_admin' || actor.role_code === 'SUPER_ADMIN'
+    ? <Outlet />
+    : <Navigate to="/dashboard" replace />;
 }
 
 // --- LAYOUT PRINCIPAL RESPONSIVO ---
@@ -350,6 +364,10 @@ export default function App() {
               path="/historial-pagos"
               element={<HistorialPagos />}
             />
+
+            <Route element={<SuperAdminRoute />}>
+              <Route path="/integraciones/api-key" element={<ApiKey />} />
+            </Route>
           </Route>
         </Route>
 
