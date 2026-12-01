@@ -239,11 +239,11 @@ export default function StripePaymentForm({ amount, onSuccess, onClose }) {
   }, [createIntent]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-sm sm:items-center sm:p-4">
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-sm sm:items-center sm:p-4">
       <section
         aria-labelledby="stripe-payment-title"
         aria-modal="true"
-        className="max-h-[95vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-slate-50 p-5 shadow-2xl sm:rounded-3xl sm:p-6"
+        className="payment-form-dialog w-full max-w-md overflow-y-auto overscroll-y-contain rounded-t-3xl bg-slate-50 p-5 shadow-2xl sm:rounded-3xl sm:p-6"
         role="dialog"
       >
         <header className="mb-5 flex items-start justify-between gap-3">
