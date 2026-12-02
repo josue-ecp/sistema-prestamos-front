@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../../api';
 
@@ -20,11 +20,13 @@ export default function NuevaSolicitud() {
   const [solicitudes, setSolicitudes] = useState([]);
   const [loadingSolicitudes, setLoadingSolicitudes] = useState(true);
   const [message, setMessage] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
   const [clientSearch, setClientSearch] = useState('');
   const [clientResults, setClientResults] = useState([]);
   const [selectedClient, setSelectedClient] = useState(null);
   const [searchingClients, setSearchingClients] = useState(false);
   const navigate = useNavigate();
+  const correoInputRef = useRef(null);
 
   useEffect(() => {
     let active = true;
@@ -73,17 +75,57 @@ export default function NuevaSolicitud() {
   }, [clientSearch, form.tipo_solicitud]);
 
   const updateField = (event) => {
-    setForm((current) => ({ ...current, [event.target.name]: event.target.value }));
+    const { name, value } = event.target;
+    const nextValue = name === 'telefono'
+      ? value.replace(/[^0-9]/g, '').slice(0, 10)
+      : value;
+
+    setForm((current) => ({ ...current, [name]: nextValue }));
+    setFieldErrors((current) => {
+      if (name === 'tipo_solicitud') return {};
+      const next = { ...current };
+      delete next[name];
+      return next;
+    });
   };
 
   const submit = async (event) => {
     event.preventDefault();
     if (form.tipo_solicitud === 'CLIENTE_EXISTENTE' && !selectedClient) {
+      setFieldErrors({ id_cliente: 'Selecciona un cliente elegible.' });
       setMessage('Selecciona un cliente elegible antes de enviar la solicitud.');
       return;
     }
+
+    if (form.tipo_solicitud === 'NUEVO_CLIENTE') {
+      const validationErrors = {};
+      if (!form.nombre.trim()) {
+        validationErrors.nombre = 'El nombre es obligatorio.';
+      }
+      if (!form.telefono) {
+        validationErrors.telefono = 'El teléfono es obligatorio.';
+      } else if (!/^[0-9]{10}$/.test(form.telefono)) {
+        validationErrors.telefono = 'El teléfono debe contener exactamente 10 dígitos numéricos.';
+      }
+      if (form.correo.length > 150) {
+        validationErrors.correo = 'El correo no puede exceder 150 caracteres.';
+      } else if (
+        form.correo !== ''
+        && (/\s/.test(form.correo) || correoInputRef.current?.validity.typeMismatch)
+      ) {
+        validationErrors.correo = 'Ingresa un correo electrónico válido sin espacios.';
+      }
+
+      setFieldErrors(validationErrors);
+      if (Object.keys(validationErrors).length > 0) {
+        setMessage('Corrige los campos marcados antes de enviar la solicitud.');
+        return;
+      }
+    }
+
     setLoading(true);
     setMessage('');
+    setFieldErrors({});
 
     try {
       await api.post('/solicitudes-cobratario', form.tipo_solicitud === 'CLIENTE_EXISTENTE'
@@ -96,6 +138,7 @@ export default function NuevaSolicitud() {
         }
         : form);
       setForm(initialForm);
+      setFieldErrors({});
       setSelectedClient(null);
       setClientSearch('');
       setMessage('Solicitud enviada para revisión.');
@@ -106,6 +149,17 @@ export default function NuevaSolicitud() {
         setMessage('Solicitud enviada, pero no se pudo actualizar el historial.');
       }
     } catch (error) {
+      const backendErrors = error.response?.status === 422 ? error.response.data?.errors : null;
+      if (backendErrors) {
+        setFieldErrors(
+          Object.fromEntries(
+            Object.entries(backendErrors).map(([field, messages]) => [
+              field,
+              Array.isArray(messages) ? messages[0] : messages,
+            ])
+          )
+        );
+      }
       setMessage(error.response?.data?.message || 'No se pudo enviar la solicitud.');
     } finally {
       setLoading(false);
@@ -124,7 +178,7 @@ export default function NuevaSolicitud() {
 
         {message && <p role="status" className="mt-4 rounded-lg bg-blue-50 p-3 text-sm text-blue-900">{message}</p>}
 
-        <form onSubmit={submit} className="mt-5 space-y-4">
+        <form onSubmit={submit} className="mt-5 space-y-4" noValidate={form.tipo_solicitud === 'NUEVO_CLIENTE'}>
           <label className="block text-sm font-semibold text-slate-700">
             Tipo de solicitud
             <select name="tipo_solicitud" value={form.tipo_solicitud} onChange={(event) => {
@@ -140,15 +194,18 @@ export default function NuevaSolicitud() {
             <>
               <label className="block text-sm font-semibold text-slate-700">
                 Nombre de la persona
-                <input name="nombre" required maxLength={150} value={form.nombre} onChange={updateField} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" />
+                <input name="nombre" required maxLength={150} value={form.nombre} onChange={updateField} aria-invalid={Boolean(fieldErrors.nombre)} aria-describedby={fieldErrors.nombre ? 'solicitud-nombre-error' : undefined} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" />
+                {fieldErrors.nombre && <p id="solicitud-nombre-error" role="alert" className="text-xs text-red-600">{fieldErrors.nombre}</p>}
               </label>
               <label className="block text-sm font-semibold text-slate-700">
                 Teléfono
-                <input name="telefono" required maxLength={20} value={form.telefono} onChange={updateField} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" />
+                <input name="telefono" type="text" inputMode="numeric" pattern="[0-9]{10}" required maxLength={10} value={form.telefono} onChange={updateField} aria-invalid={Boolean(fieldErrors.telefono)} aria-describedby={fieldErrors.telefono ? 'solicitud-telefono-error' : undefined} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" />
+                {fieldErrors.telefono && <p id="solicitud-telefono-error" role="alert" className="text-xs text-red-600">{fieldErrors.telefono}</p>}
               </label>
               <label className="block text-sm font-semibold text-slate-700">
                 Correo (opcional)
-                <input type="email" name="correo" maxLength={150} value={form.correo} onChange={updateField} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" />
+                <input ref={correoInputRef} type="email" name="correo" maxLength={150} value={form.correo} onChange={updateField} aria-invalid={Boolean(fieldErrors.correo)} aria-describedby={fieldErrors.correo ? 'solicitud-correo-error' : undefined} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" />
+                {fieldErrors.correo && <p id="solicitud-correo-error" role="alert" className="text-xs text-red-600">{fieldErrors.correo}</p>}
               </label>
               <label className="block text-sm font-semibold text-slate-700">
                 Dirección (opcional)
@@ -163,7 +220,13 @@ export default function NuevaSolicitud() {
                   setClientSearch(event.target.value);
                   setSelectedClient(null);
                   setForm((current) => ({ ...current, id_cliente: '' }));
+                  setFieldErrors((current) => {
+                    const next = { ...current };
+                    delete next.id_cliente;
+                    return next;
+                  });
                 }} minLength={2} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" />
+                {fieldErrors.id_cliente && <p role="alert" className="text-xs text-red-600">{fieldErrors.id_cliente}</p>}
               </label>
               {searchingClients && <p className="text-sm text-slate-500">Buscando clientes...</p>}
               {clientResults.length > 0 && (
@@ -175,6 +238,11 @@ export default function NuevaSolicitud() {
                         setClientResults([]);
                         setClientSearch(client.nombre);
                         setForm((current) => ({ ...current, id_cliente: client.id }));
+                        setFieldErrors((current) => {
+                          const next = { ...current };
+                          delete next.id_cliente;
+                          return next;
+                        });
                       }} className="w-full p-3 text-left hover:bg-slate-50">
                         <strong>{client.nombre}</strong>
                         <span className="ml-2 text-sm text-slate-500">{client.telefono}</span>
@@ -193,11 +261,13 @@ export default function NuevaSolicitud() {
               <div className="grid grid-cols-2 gap-3">
                 <label className="block text-sm font-semibold text-slate-700">
                   Monto solicitado
-                  <input name="monto_solicitado" required type="number" min="0.01" step="0.01" value={form.monto_solicitado} onChange={updateField} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" />
+                  <input name="monto_solicitado" required type="number" min="0.01" step="0.01" value={form.monto_solicitado} onChange={updateField} aria-invalid={Boolean(fieldErrors.monto_solicitado)} aria-describedby={fieldErrors.monto_solicitado ? 'solicitud-monto-error' : undefined} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" />
+                  {fieldErrors.monto_solicitado && <p id="solicitud-monto-error" role="alert" className="text-xs text-red-600">{fieldErrors.monto_solicitado}</p>}
                 </label>
                 <label className="block text-sm font-semibold text-slate-700">
                   Plazo solicitado
-                  <input name="plazo_solicitado" required type="number" min="1" step="1" value={form.plazo_solicitado} onChange={updateField} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" />
+                  <input name="plazo_solicitado" required type="number" min="1" step="1" value={form.plazo_solicitado} onChange={updateField} aria-invalid={Boolean(fieldErrors.plazo_solicitado)} aria-describedby={fieldErrors.plazo_solicitado ? 'solicitud-plazo-error' : undefined} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-normal" />
+                  {fieldErrors.plazo_solicitado && <p id="solicitud-plazo-error" role="alert" className="text-xs text-red-600">{fieldErrors.plazo_solicitado}</p>}
                 </label>
               </div>
             </>

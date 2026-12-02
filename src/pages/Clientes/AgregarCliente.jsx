@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import api from '../../api';
@@ -34,6 +34,9 @@ export default function AgregarCliente() {
   const [zonas, setZonas] = useState([]);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState({ type: '', text: '' });
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [originalTelefono, setOriginalTelefono] = useState('');
+  const correoInputRef = useRef(null);
 
   const showMessage = (text, type = 'success') => {
     setMessage({ type, text });
@@ -49,16 +52,20 @@ export default function AgregarCliente() {
         if (isEditing) {
           const clienteRes = await api.get(`/clientes/${id}`);
           const cliente = clienteRes.data;
+          const telefono = cliente.telefono ?? '';
+          setOriginalTelefono(telefono);
           setFormData({
             nombre: cliente.nombre || '',
             correo: cliente.correo || '',
             password: '', // Se deja vacío por seguridad al editar; solo se llena si desea cambiarla
             direccion: cliente.direccion || '',
-            telefono: cliente.telefono || '',
+            telefono,
             id_zona: cliente.id_zona || '',
             latitud: cliente.latitud || '20.9674',
             longitud: cliente.longitud || '-89.5926'
           });
+        } else {
+          setOriginalTelefono('');
         }
       } catch (error) {
         console.error("Error al cargar datos iniciales:", error);
@@ -70,17 +77,53 @@ export default function AgregarCliente() {
   }, [id, isEditing]);
 
   const handleChange = (e) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
+    const { name, value } = e.target;
+    const nextValue = name === 'telefono'
+      ? value.replace(/[^0-9]/g, '').slice(0, 10)
+      : value;
+
+    setFormData((current) => ({ ...current, [name]: nextValue }));
+    setFieldErrors((current) => {
+      const next = { ...current };
+      delete next[name];
+      return next;
+    });
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (!formData.nombre.trim() || !formData.id_zona) {
-      showMessage('El nombre y la zona son obligatorios.', 'error');
+    const validationErrors = {};
+    if (!formData.nombre.trim()) {
+      validationErrors.nombre = 'El nombre es obligatorio.';
+    }
+    if (!formData.id_zona) {
+      validationErrors.id_zona = 'Selecciona una zona.';
+    }
+    if (!isEditing && !formData.password) {
+      validationErrors.password = 'La contraseña es obligatoria.';
+    }
+    if (formData.correo.length > 150) {
+      validationErrors.correo = 'El correo no puede exceder 150 caracteres.';
+    } else if (
+      formData.correo !== ''
+      && (/\s/.test(formData.correo) || correoInputRef.current?.validity.typeMismatch)
+    ) {
+      validationErrors.correo = 'Ingresa un correo electrónico válido sin espacios.';
+    }
+
+    const telefonoModificado = !isEditing || formData.telefono !== originalTelefono;
+    if (telefonoModificado && formData.telefono !== '' && !/^[0-9]{10}$/.test(formData.telefono)) {
+      validationErrors.telefono = 'El teléfono debe contener exactamente 10 dígitos numéricos.';
+    }
+
+    setFieldErrors(validationErrors);
+    if (Object.keys(validationErrors).length > 0) {
+      showMessage('Revisa los campos marcados antes de guardar.', 'error');
       setActiveTab('datos');
       return;
     }
+    setMessage({ type: '', text: '' });
 
     setSaving(true);
     const data = new FormData();
@@ -119,7 +162,20 @@ export default function AgregarCliente() {
       window.setTimeout(() => navigate('/clientes'), 1000);
     } catch (error) {
       console.error("Error al guardar cliente:", error);
-      showMessage('Error al guardar el cliente. Revisa los campos.', 'error');
+      const backendErrors = error.response?.status === 422 ? error.response.data?.errors : null;
+      if (backendErrors) {
+        setFieldErrors((current) => ({
+          ...current,
+          ...Object.fromEntries(
+            Object.entries(backendErrors).map(([field, messages]) => [
+              field,
+              Array.isArray(messages) ? messages[0] : messages,
+            ])
+          ),
+        }));
+        setActiveTab('datos');
+      }
+      showMessage(error.response?.data?.message || 'Error al guardar el cliente. Revisa los campos.', 'error');
     } finally {
       setSaving(false);
     }
@@ -175,7 +231,7 @@ export default function AgregarCliente() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} autoComplete="off">
+        <form onSubmit={handleSubmit} autoComplete="off" noValidate>
           
           {/* Pestaña 1: Datos Generales */}
           <div style={{ display: activeTab === 'datos' ? 'block' : 'none' }}>
@@ -190,22 +246,30 @@ export default function AgregarCliente() {
                     onChange={handleChange}
                     placeholder="Ej. Juan Pérez Pool" 
                     required
+                    aria-invalid={Boolean(fieldErrors.nombre)}
+                    aria-describedby={fieldErrors.nombre ? 'cliente-nombre-error' : undefined}
                     autoComplete="off"
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-medium text-slate-800 transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-100 uppercase"
                   />
+                  {fieldErrors.nombre && <p id="cliente-nombre-error" role="alert" className="text-xs text-red-600">{fieldErrors.nombre}</p>}
                 </div>
 
                 <div className="flex flex-col gap-2">
                   <label className="text-xs font-bold uppercase tracking-wider text-slate-600">Correo Electrónico (Portal PWA)</label>
                   <input 
+                    ref={correoInputRef}
                     type="email" 
                     name="correo"
                     value={formData.correo}
                     onChange={handleChange}
                     placeholder="cliente@correo.com" 
+                    maxLength={150}
+                    aria-invalid={Boolean(fieldErrors.correo)}
+                    aria-describedby={fieldErrors.correo ? 'cliente-correo-error' : undefined}
                     autoComplete="off"
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-medium text-slate-800 transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-100"
                   />
+                  {fieldErrors.correo && <p id="cliente-correo-error" role="alert" className="text-xs text-red-600">{fieldErrors.correo}</p>}
                 </div>
 
                 <div className="flex flex-col gap-2">
@@ -217,9 +281,12 @@ export default function AgregarCliente() {
                     onChange={handleChange}
                     placeholder={isEditing ? "Dejar en blanco para mantener actual" : "••••••••"} 
                     autoComplete="new-password"
-                    {...(!isEditing ? { required: true } : {})}
+                    required={!isEditing}
+                    aria-invalid={Boolean(fieldErrors.password)}
+                    aria-describedby={fieldErrors.password ? 'cliente-password-error' : undefined}
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-medium text-slate-800 transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-100"
                   />
+                  {fieldErrors.password && <p id="cliente-password-error" role="alert" className="text-xs text-red-600">{fieldErrors.password}</p>}
                 </div>
 
                 <div className="flex flex-col gap-2 sm:col-span-2">
@@ -243,9 +310,15 @@ export default function AgregarCliente() {
                     value={formData.telefono}
                     onChange={handleChange}
                     placeholder="Ej. 9991234567" 
+                    inputMode="numeric"
+                    maxLength={10}
+                    pattern="[0-9]{10}"
+                    aria-invalid={Boolean(fieldErrors.telefono)}
+                    aria-describedby={fieldErrors.telefono ? 'cliente-telefono-error' : undefined}
                     autoComplete="off"
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-medium text-slate-800 transition placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-100"
                   />
+                  {fieldErrors.telefono && <p id="cliente-telefono-error" role="alert" className="text-xs text-red-600">{fieldErrors.telefono}</p>}
                 </div>
 
                 <div className="flex flex-col gap-2">
@@ -255,6 +328,8 @@ export default function AgregarCliente() {
                     value={formData.id_zona}
                     onChange={handleChange}
                     required
+                    aria-invalid={Boolean(fieldErrors.id_zona)}
+                    aria-describedby={fieldErrors.id_zona ? 'cliente-zona-error' : undefined}
                     className="w-full cursor-pointer rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-medium text-slate-800 transition focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-100"
                   >
                     <option value="">Selecciona una zona...</option>
@@ -264,6 +339,7 @@ export default function AgregarCliente() {
                       </option>
                     ))}
                   </select>
+                  {fieldErrors.id_zona && <p id="cliente-zona-error" role="alert" className="text-xs text-red-600">{fieldErrors.id_zona}</p>}
                 </div>
               </div>
             </div>

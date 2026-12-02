@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Search, Plus, Edit, Trash2, Check, X, AlertTriangle } from 'lucide-react';
 import api from '../../api';
 
@@ -13,7 +13,9 @@ const UsuariosWeb = () => {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [message, setMessage] = useState({ type: '', text: '' });
+  const [correoError, setCorreoError] = useState('');
   const [modalBorrar, setModalBorrar] = useState({ show: false, id: null, nombre: '' });
+  const correoInputRef = useRef(null);
   let actor = {};
   try {
     actor = JSON.parse(localStorage.getItem('user') || '{}');
@@ -86,6 +88,19 @@ const UsuariosWeb = () => {
       return;
     }
 
+    const correo = formData.correo;
+    let validationError = '';
+    if (!correo.trim()) {
+      validationError = 'El correo electrónico es obligatorio.';
+    } else if (correo.length > 150) {
+      validationError = 'El correo electrónico no puede exceder 150 caracteres.';
+    } else if (/\s/.test(correo) || correoInputRef.current?.validity.typeMismatch) {
+      validationError = 'Ingresa un correo electrónico válido sin espacios.';
+    }
+
+    setCorreoError(validationError);
+    if (validationError) return;
+
     const url = isEditing 
       ? `/usuarios-web/${currentId}` 
       : '/usuarios-web';
@@ -111,6 +126,10 @@ const UsuariosWeb = () => {
         fetchData(); // Recargamos tabla
         cerrarModal();
       } else {
+        const correoErrors = response.status === 422 ? result.errors?.correo : null;
+        if (correoErrors) {
+          setCorreoError(Array.isArray(correoErrors) ? correoErrors[0] : correoErrors);
+        }
         showMessage('Error: ' + (result.message || 'Verifica los datos'), 'error');
       }
     } catch (error) {
@@ -155,6 +174,7 @@ const UsuariosWeb = () => {
 
   // 4. PREPARAR EDICIÓN
   const prepararEdicion = (usuario) => {
+    setCorreoError('');
     setFormData({
       nombre: usuario.nombre,
       correo: usuario.correo,
@@ -169,6 +189,7 @@ const UsuariosWeb = () => {
   const cerrarModal = () => {
     setIsModalOpen(false);
     setIsEditing(false);
+    setCorreoError('');
     setFormData({ nombre: '', correo: '', password: '', id_rol: '', id_empresa: '' });
   };
 
@@ -348,10 +369,24 @@ const UsuariosWeb = () => {
                 <input 
                   required
                   type="email" 
+                  maxLength={150}
                   value={formData.correo}
-                  onChange={(e) => setFormData({...formData, correo: e.target.value})}
+                  ref={correoInputRef}
+                  onChange={(e) => {
+                    setFormData({...formData, correo: e.target.value});
+                    setCorreoError('');
+                  }}
+                  onInvalid={(e) => {
+                    e.preventDefault();
+                    setCorreoError(!e.currentTarget.value
+                      ? 'El correo electrónico es obligatorio.'
+                      : 'Ingresa un correo electrónico válido sin espacios.');
+                  }}
+                  aria-invalid={Boolean(correoError)}
+                  aria-describedby={correoError ? 'usuario-web-correo-error' : undefined}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-100"
                 />
+                {correoError && <p id="usuario-web-correo-error" role="alert" className="mt-1 text-xs text-red-600">{correoError}</p>}
               </div>
 
               <div>

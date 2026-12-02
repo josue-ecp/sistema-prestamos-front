@@ -8,6 +8,7 @@ export default function EmpresaForm() {
   // Extraemos el ID de la URL (si existe)
   const { id } = useParams(); 
   const dateInputRef = useRef(null);
+  const correoInputRef = useRef(null);
 
   // Estados del formulario
   const [nombreEmpresa, setNombreEmpresa] = useState('');
@@ -19,6 +20,7 @@ export default function EmpresaForm() {
   const [usuariosWeb, setUsuariosWeb] = useState('');
   const [cobratarios, setCobratarios] = useState('');
   const [message, setMessage] = useState({ type: '', text: '' });
+  const [fieldErrors, setFieldErrors] = useState({});
   
   const [loading, setLoading] = useState(false);
 
@@ -66,6 +68,23 @@ export default function EmpresaForm() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+
+    if (!id) {
+      let correoError = '';
+      if (!correo.trim()) {
+        correoError = 'El correo electrónico es obligatorio.';
+      } else if (correo.length > 150) {
+        correoError = 'El correo electrónico no puede exceder 150 caracteres.';
+      } else if (/\s/.test(correo) || correoInputRef.current?.validity.typeMismatch) {
+        correoError = 'Ingresa un correo electrónico válido sin espacios.';
+      }
+
+      setFieldErrors(correoError ? { correo: correoError } : {});
+      if (correoError) return;
+    } else {
+      setFieldErrors({});
+    }
+
     setLoading(true);
 
     const datosFormulario = {
@@ -100,6 +119,12 @@ export default function EmpresaForm() {
         showMessage(id ? 'Empresa actualizada correctamente' : 'Empresa creada con éxito', 'success');
         window.setTimeout(() => navigate('/empresas'), 800);
       } else {
+        const correoErrors = response.status === 422 ? result.errors?.correo : null;
+        if (correoErrors) {
+          setFieldErrors({
+            correo: Array.isArray(correoErrors) ? correoErrors[0] : correoErrors,
+          });
+        }
         showMessage('Error del servidor: ' + (result.message || 'Verifica los datos'), 'error');
       }
     } catch (error) {
@@ -166,13 +191,32 @@ export default function EmpresaForm() {
                 <div className="relative">
                   <input 
                     type="email" 
+                    maxLength={150}
                     value={correo}
-                    onChange={(e) => setCorreo(e.target.value)}
+                    ref={correoInputRef}
+                    readOnly={Boolean(id)}
+                    onChange={(e) => {
+                      setCorreo(e.target.value);
+                      setFieldErrors((current) => ({ ...current, correo: '' }));
+                    }}
+                    onInvalid={(e) => {
+                      e.preventDefault();
+                      if (!id) {
+                        setFieldErrors({
+                          correo: !e.currentTarget.value
+                            ? 'El correo electrónico es obligatorio.'
+                            : 'Ingresa un correo electrónico válido sin espacios.',
+                        });
+                      }
+                    }}
                     required
+                    aria-invalid={Boolean(fieldErrors.correo)}
+                    aria-describedby={fieldErrors.correo ? 'empresa-correo-error' : undefined}
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 pr-10 text-sm text-slate-800 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-100"
                   />
                   <AtSign className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500" />
                 </div>
+                {fieldErrors.correo && <p id="empresa-correo-error" role="alert" className="text-xs text-red-600">{fieldErrors.correo}</p>}
               </div>
 
               <div className="space-y-1">
