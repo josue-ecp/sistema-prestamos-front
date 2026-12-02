@@ -1,4 +1,4 @@
-import React, { useCallback, useState, useEffect } from 'react';
+import React, { useCallback, useState, useEffect, useRef } from 'react';
 import { Search, Plus, Edit, Trash2, Check, X, Eye, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../api';
@@ -16,6 +16,9 @@ export default function Cobratarios() {
   const [isEditing, setIsEditing] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [deleteModal, setDeleteModal] = useState({ open: false, id: null, nombre: '' });
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [originalTelefono, setOriginalTelefono] = useState('');
+  const correoInputRef = useRef(null);
 
   // --- ESTADO DEL FORMULARIO ---
   const [formData, setFormData] = useState({
@@ -71,10 +74,60 @@ export default function Cobratarios() {
     setFormData({ nombre: '', correo: '', password: '', id_zona: '', telefono: '', id_empresa: '' });
     setIsEditing(false);
     setEditingId(null);
+    setOriginalTelefono('');
+    setFieldErrors({});
+  };
+
+  const handleFieldChange = (event) => {
+    const { name, value } = event.target;
+    const nextValue = name === 'telefono'
+      ? value.replace(/[^0-9]/g, '').slice(0, 10)
+      : value;
+
+    setFormData((current) => ({ ...current, [name]: nextValue }));
+    setFieldErrors((current) => {
+      const next = { ...current };
+      delete next[name];
+      return next;
+    });
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+
+    const validationErrors = {};
+    if (!formData.nombre.trim()) {
+      validationErrors.nombre = 'El nombre es obligatorio.';
+    }
+    if (!formData.id_zona) {
+      validationErrors.id_zona = 'Selecciona una zona.';
+    }
+    if (isSuperAdmin && !isEditing && !formData.id_empresa) {
+      validationErrors.id_empresa = 'Selecciona una empresa activa.';
+    }
+    if (!formData.correo) {
+      validationErrors.correo = 'El correo es obligatorio.';
+    } else if (formData.correo.length > 150) {
+      validationErrors.correo = 'El correo no puede exceder 150 caracteres.';
+    } else if (/\s/.test(formData.correo) || correoInputRef.current?.validity.typeMismatch) {
+      validationErrors.correo = 'Ingresa un correo electrónico válido sin espacios.';
+    }
+    if (!isEditing && !formData.password) {
+      validationErrors.password = 'La contraseña es obligatoria.';
+    }
+
+    const telefonoModificado = !isEditing || formData.telefono !== originalTelefono;
+    if (telefonoModificado && formData.telefono !== '' && !/^[0-9]{10}$/.test(formData.telefono)) {
+      validationErrors.telefono = 'El teléfono debe contener exactamente 10 dígitos numéricos.';
+    }
+
+    setFieldErrors(validationErrors);
+    if (Object.keys(validationErrors).length > 0) {
+      showMessage('Revisa los campos marcados antes de guardar.', 'error');
+      return;
+    }
+    setMessage({ type: '', text: '' });
+
     try {
       const url = isEditing
         ? `/cobratarios/${editingId}`
@@ -92,20 +145,35 @@ export default function Cobratarios() {
       resetForm();
       fetchData();
     } catch (error) {
+      const backendErrors = error.response?.status === 422 ? error.response.data?.errors : null;
+      if (backendErrors) {
+        setFieldErrors((current) => ({
+          ...current,
+          ...Object.fromEntries(
+            Object.entries(backendErrors).map(([field, messages]) => [
+              field,
+              Array.isArray(messages) ? messages[0] : messages,
+            ])
+          ),
+        }));
+      }
       showMessage(error.response?.data?.message || 'Error al guardar cobratario', 'error');
     }
   };
 
   const handleEdit = (cobratario) => {
     console.log('Cobratarios: handleEdit click', cobratario);
+    const telefono = cobratario.telefono ?? '';
     setFormData({
       nombre: cobratario.nombre || '',
       correo: cobratario.correo || '',
       password: '',
       id_zona: cobratario.id_zona || '',
-    telefono: cobratario.telefono || '',
-    id_empresa: ''
+      telefono,
+      id_empresa: ''
     });
+    setOriginalTelefono(telefono);
+    setFieldErrors({});
     setIsEditing(true);
     setEditingId(cobratario.id_cobratario);
     setIsModalOpen(true);
@@ -297,66 +365,87 @@ export default function Cobratarios() {
               </button>
             </div>
 
-            <form className="space-y-4 sm:space-y-5" onSubmit={handleSubmit}>
+            <form className="space-y-4 sm:space-y-5" onSubmit={handleSubmit} noValidate>
               <div>
                 <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600 text-left">Nombre Completo</label>
                 <input 
                   type="text" 
+                  name="nombre"
                   required
                   placeholder="Ej. Juan Pérez"
                   value={formData.nombre}
+                  aria-invalid={Boolean(fieldErrors.nombre)}
+                  aria-describedby={fieldErrors.nombre ? 'cobratario-nombre-error' : undefined}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800 transition focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-100"
-                  onChange={(e) => setFormData({...formData, nombre: e.target.value})}
+                  onChange={handleFieldChange}
                 />
+                {fieldErrors.nombre && <p id="cobratario-nombre-error" role="alert" className="text-xs text-red-600">{fieldErrors.nombre}</p>}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600 text-left">Correo</label>
                   <input 
+                    ref={correoInputRef}
                     type="email" 
+                    name="correo"
                     required
                     value={formData.correo}
+                    maxLength={150}
+                    aria-invalid={Boolean(fieldErrors.correo)}
+                    aria-describedby={fieldErrors.correo ? 'cobratario-correo-error' : undefined}
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800 transition focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-100"
-                    onChange={(e) => setFormData({...formData, correo: e.target.value})}
+                    onChange={handleFieldChange}
                   />
+                  {fieldErrors.correo && <p id="cobratario-correo-error" role="alert" className="text-xs text-red-600">{fieldErrors.correo}</p>}
                 </div>
                 <div>
                   <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600 text-left">Contraseña</label>
                   <input 
                     type="password" 
+                    name="password"
                     required={!isEditing}
                     value={formData.password}
                     placeholder={isEditing ? 'Dejar en blanco para no cambiar' : ''}
+                    aria-invalid={Boolean(fieldErrors.password)}
+                    aria-describedby={fieldErrors.password ? 'cobratario-password-error' : undefined}
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800 transition focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-100"
-                    onChange={(e) => setFormData({...formData, password: e.target.value})}
+                    onChange={handleFieldChange}
                   />
+                  {fieldErrors.password && <p id="cobratario-password-error" role="alert" className="text-xs text-red-600">{fieldErrors.password}</p>}
                 </div>
               </div>
 
               <div>
                 <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600 text-left">Zona Asignada</label>
                 <select 
+                  name="id_zona"
                   required
                   value={formData.id_zona}
+                  aria-invalid={Boolean(fieldErrors.id_zona)}
+                  aria-describedby={fieldErrors.id_zona ? 'cobratario-zona-error' : undefined}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800 transition focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-100"
-                  onChange={(e) => setFormData({...formData, id_zona: e.target.value})}
+                  onChange={handleFieldChange}
                 >
                   <option value="">Selecciona una zona...</option>
                   {zonas.map(z => (
                     <option key={z.id_zona} value={z.id_zona}>{z.nombre_zona}</option>
                   ))}
                 </select>
+                {fieldErrors.id_zona && <p id="cobratario-zona-error" role="alert" className="text-xs text-red-600">{fieldErrors.id_zona}</p>}
               </div>
 
               {isSuperAdmin && !isEditing && (
                 <div>
                   <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600 text-left">Empresa</label>
                   <select
+                    name="id_empresa"
                     required
                     value={formData.id_empresa}
+                    aria-invalid={Boolean(fieldErrors.id_empresa)}
+                    aria-describedby={fieldErrors.id_empresa ? 'cobratario-empresa-error' : undefined}
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800 transition focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-100"
-                    onChange={(e) => setFormData({ ...formData, id_empresa: e.target.value })}
+                    onChange={handleFieldChange}
                   >
                     <option value="">Selecciona una empresa activa...</option>
                     {empresas.map((empresa) => (
@@ -365,6 +454,7 @@ export default function Cobratarios() {
                       </option>
                     ))}
                   </select>
+                  {fieldErrors.id_empresa && <p id="cobratario-empresa-error" role="alert" className="text-xs text-red-600">{fieldErrors.id_empresa}</p>}
                 </div>
               )}
 
@@ -372,10 +462,17 @@ export default function Cobratarios() {
                 <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600 text-left">Teléfono</label>
                 <input
                   type="text"
+                  name="telefono"
                   value={formData.telefono}
+                  inputMode="numeric"
+                  maxLength={10}
+                  pattern="[0-9]{10}"
+                  aria-invalid={Boolean(fieldErrors.telefono)}
+                  aria-describedby={fieldErrors.telefono ? 'cobratario-telefono-error' : undefined}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-800 transition focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-100"
-                  onChange={(e) => setFormData({...formData, telefono: e.target.value})}
+                  onChange={handleFieldChange}
                 />
+                {fieldErrors.telefono && <p id="cobratario-telefono-error" role="alert" className="text-xs text-red-600">{fieldErrors.telefono}</p>}
               </div>
 
               <div className="flex flex-col sm:flex-row justify-between gap-3 pt-4 mt-2">

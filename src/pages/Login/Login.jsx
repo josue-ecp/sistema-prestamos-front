@@ -1,5 +1,5 @@
 import { Eye, EyeOff, Loader2 } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../api';
 
@@ -7,14 +7,28 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [emailError, setEmailError] = useState('');
   
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const emailInputRef = useRef(null);
   
   const navigate = useNavigate();
 
   const handleLogin = async (e) => {
     e.preventDefault();
+    let validationError = '';
+    if (!email.trim()) {
+      validationError = 'El correo electrónico es obligatorio.';
+    } else if (email.length > 150) {
+      validationError = 'El correo electrónico no puede exceder 150 caracteres.';
+    } else if (/\s/.test(email) || emailInputRef.current?.validity.typeMismatch) {
+      validationError = 'Ingresa un correo electrónico válido sin espacios.';
+    }
+
+    setEmailError(validationError);
+    if (validationError) return;
+
     setLoading(true); 
     setError('');
 
@@ -44,7 +58,20 @@ export default function Login() {
         setError(data.message || 'Credenciales incorrectas');
       }
     } catch (err) {
-      setError('Error: El servidor no responde o credenciales inválidas');
+      const responseData = err.response?.data;
+      const correoErrors = err.response?.status === 422 ? responseData?.errors?.correo : null;
+      if (correoErrors) {
+        const correoError = Array.isArray(correoErrors) ? correoErrors[0] : correoErrors;
+        const generalMessage = responseData?.message;
+        setEmailError(correoError);
+        setError(generalMessage && generalMessage !== correoError
+          ? generalMessage
+          : '');
+      } else if (err.response?.status === 422) {
+        setError(responseData?.message || 'Error: El servidor no responde o credenciales inválidas');
+      } else {
+        setError('Error: El servidor no responde o credenciales inválidas');
+      }
     } finally {
       setLoading(false); 
     }
@@ -90,11 +117,25 @@ export default function Login() {
               <input
                 type="email"
                 required
+                maxLength={150}
                 value={email} 
-                onChange={(e) => setEmail(e.target.value)} 
+                ref={emailInputRef}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  setEmailError('');
+                }}
+                onInvalid={(e) => {
+                  e.preventDefault();
+                  setEmailError(!e.currentTarget.value
+                    ? 'El correo electrónico es obligatorio.'
+                    : 'Ingresa un correo electrónico válido sin espacios.');
+                }}
+                aria-invalid={Boolean(emailError)}
+                aria-describedby={emailError ? 'login-email-error' : undefined}
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-100 sm:px-5 sm:py-4 sm:text-base"
                 placeholder="Ingresa tu correo electrónico"
               />
+              {emailError && <p id="login-email-error" role="alert" className="text-xs font-semibold text-slate-600">{emailError}</p>}
             </div>
 
             <div className="space-y-2">
