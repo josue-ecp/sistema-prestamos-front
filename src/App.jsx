@@ -53,6 +53,7 @@ import HistorialPagos from './pages/Historial/HistorialPagos';
 import NuevaSolicitud from './pages/Pwa/vistacobratarios/NuevaSolicitud';
 import SolicitudesCobratarios from './pages/Solicitudes/SolicitudesCobratarios';
 import ApiKey from './pages/Integraciones/ApiKey';
+import NovaCreations from './pages/NovaCreations/NovaCreations';
 
 // --- COMPONENTES TEMPORALES PARA PWA ---
 const PwaVisitas = () => (
@@ -367,6 +368,7 @@ export default function App() {
 
             <Route element={<SuperAdminRoute />}>
               <Route path="/integraciones/api-key" element={<ApiKey />} />
+              <Route path="/nova-creations" element={<NovaCreations />} />
             </Route>
           </Route>
         </Route>
